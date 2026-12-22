@@ -25,7 +25,7 @@ class Processor(
 ): SymbolProcessor {
     private val bjo = MemberName(KTX_JSON, "buildJsonObject")
     private val pjo = MemberName(KTX_JSON, "putJsonObject")
-    private val bja = MemberName(KTX_JSON, "buildJsonArray")
+//    private val bja = MemberName(KTX_JSON, "buildJsonArray")
     private val pja = MemberName(KTX_JSON, "putJsonArray")
     private val put = MemberName(KTX_JSON, "put")
     private val add = MemberName(KTX_JSON, "add")
@@ -188,7 +188,11 @@ class Processor(
             .groupBy { it.first.containingFile }
         logger.info("Found ${declaredPromptTemplates.size} prompt template files")
         val pile = buildMap {
-            for (f in declaredTools.keys + declaredResTemplates.keys + declaredPromptTemplates.keys) {
+            for (f in buildSet {
+                addAll(declaredTools.keys)
+                addAll(declaredResTemplates.keys)
+                addAll(declaredPromptTemplates.keys)
+            }) {
                 if (f == null) continue
                 put(
                     f,
@@ -202,7 +206,7 @@ class Processor(
         }
         logger.info("Processing ${pile.size} files")
         val notProcessed = ArrayList<KSAnnotated>()
-        for ((file, functions) in pile) {
+        for ([file, functions] in pile) {
             logger.info(
                 "Processing ${functions.tools.size} tools " +
                     "& ${functions.resourceTemplates.size} resource templates " +
@@ -236,13 +240,13 @@ class Processor(
             .addImport(
                 KTX_JSON,
                 "jsonPrimitive", "jsonArray", "JsonNull", "boolean", "int", "long", "float", "double")
-        functions.tools.forEach { (f, t) ->
+        functions.tools.forEach { [f, t] ->
             generateToolSpec(f, t)?.let(fs::addFunction) ?: return null
         }
-        functions.resourceTemplates.forEach { (f, rt) ->
+        functions.resourceTemplates.forEach { [f, rt] ->
             generateResourceTemplateSpec(f, rt)?.let(fs::addFunction) ?: return null
         }
-        functions.promptTemplates.forEach { (f, pt) ->
+        functions.promptTemplates.forEach { [f, pt] ->
             generatePromptTemplateSpec(f, pt)?.let(fs::addFunction) ?: return null
         }
         logger.info("Generated file ${fs.name} with package ${fs.packageName}")
@@ -276,7 +280,7 @@ class Processor(
         val metaInput = function.parameters.find { it.name?.asString() == "_meta" }
         if (metaInput != null) {
             if (metaInput.type.resolve() != commonDeclarations.requestMetaNullable) {
-                logger.error("Request \$meta field must have type 'RequestMeta?'", metaInput)
+                logger.error($$"Request $meta field must have type 'RequestMeta?'", metaInput)
                 return null
             }
         }
@@ -390,8 +394,8 @@ class Processor(
                 }
                 val callMatrix = ArrayList<Set<String>>(1 shl optionalArgumentCount)
                 callMatrix.add(emptySet())
-                for ((name, value) in params) {
-                    val (conversion, isOptional) = value
+                for ([name, value] in params) {
+                    val [conversion, isOptional] = value
                     if (isOptional) {
                         addStatement("val _%L_is_present = arguments.containsKey(%S)", name, name)
                         beginControlFlow("val %L by lazy(LazyThreadSafetyMode.NONE)", name)
@@ -470,7 +474,7 @@ class Processor(
         val metaInput = function.parameters.find { it.name?.asString() == "_meta" }
         if (metaInput != null) {
             if (metaInput.type.resolve() != commonDeclarations.requestMetaNullable) {
-                logger.error("Request \$meta field must have type 'RequestMeta?'", metaInput)
+                logger.error($$"Request $meta field must have type 'RequestMeta?'", metaInput)
                 return null
             }
         }
@@ -584,7 +588,7 @@ class Processor(
                 }
                 val callMatrix = ArrayList<Set<String>>(1 shl optionalArgumentCount)
                 callMatrix.add(emptySet())
-                for ((name, pd) in params) {
+                for ([name, pd] in params) {
                     if (pd.optional) {
                         addStatement("val _%L_is_present = arguments.containsKey(%S)", name, name)
                         beginControlFlow("val %L by lazy(LazyThreadSafetyMode.NONE)", name)
@@ -687,9 +691,9 @@ class Processor(
         outVar: String = "res",
     ): ParamType {
         val nnTp = resolved.makeNotNullable()
-        val (simpleType, fromJsonSimple) = when (nnTp) {
-            kotlinTypes.builtIns.byteType -> "integer" to "jsonPrimitive.int.apply { if (it !in Byte.MIN_VALUE..Byte..MAX_VALUE) throw NumberFormatException(\"\$this is not Byte\") }.toByte()"
-            kotlinTypes.builtIns.shortType -> "integer" to "jsonPrimitive.int.apply { if (it !in Short.MIN_VALUE..Short..MAX_VALUE) throw NumberFormatException(\"\$this is not Short\") }.toShort()"
+        val [simpleType, fromJsonSimple] = when (nnTp) {
+            kotlinTypes.builtIns.byteType -> "integer" to $$"jsonPrimitive.int.apply { if (it !in Byte.MIN_VALUE..Byte..MAX_VALUE) throw NumberFormatException(\"$this is not Byte\") }.toByte()"
+            kotlinTypes.builtIns.shortType -> "integer" to $$"jsonPrimitive.int.apply { if (it !in Short.MIN_VALUE..Short..MAX_VALUE) throw NumberFormatException(\"$this is not Short\") }.toShort()"
             kotlinTypes.builtIns.intType -> "integer" to "jsonPrimitive.int"
             kotlinTypes.builtIns.longType -> "integer" to "jsonPrimitive.long"
             kotlinTypes.builtIns.floatType -> "number" to "jsonPrimitive.float"
@@ -750,7 +754,7 @@ class Processor(
 
             if (collectionContentType != null) {
                 val outVarInner = outVar + "s"
-                val (_, innerSchema, innerConstruction) = processType(
+                val [_, innerSchema, innerConstruction] = processType(
                     collectionContentType,
                     elementInVar,
                     outVarInner
@@ -856,7 +860,7 @@ class Processor(
             // filter out _meta
             if (argName == "_meta") {
                 if (arg.type.resolve() != commonDeclarations.requestMetaNullable) {
-                    logger.error("Request \$meta field must have type 'RequestMeta?'", arg)
+                    logger.error($$"Request $meta field must have type 'RequestMeta?'", arg)
                     return null
                 }
                 meta = arg
@@ -983,7 +987,7 @@ class Processor(
                     .beginControlFlow(") { req, parts ->")
                     .add("val result = %M(\n", function.toMemberName())
                     .withIndent {
-                        for ((p, c) in conversions) {
+                        for ([p, c] in conversions) {
                             addStatement("%L = parts.getValue(%S)%L,", p, p, c)
                         }
                         if (meta != null) {
