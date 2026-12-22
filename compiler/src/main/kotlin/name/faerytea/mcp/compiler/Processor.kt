@@ -275,7 +275,7 @@ class Processor(
     @OptIn(KspExperimental::class)
     fun generatePromptTemplateSpec(function: KSFunctionDeclaration, promptAnnotation: PromptTemplate): FunSpec? {
         val ptName = promptAnnotation.name.takeUnless { it.isBlank() } ?: function.simpleName.asString()
-        val ptDesc = promptAnnotation.description.takeUnless { it.isBlank() } ?: function.docString
+        val ptDesc = (promptAnnotation.description.takeUnless { it.isBlank() } ?: function.docString)?.trimLines()
         val ptInputs = function.parameters.filter { it.name?.asString() != "_meta" }
         val metaInput = function.parameters.find { it.name?.asString() == "_meta" }
         if (metaInput != null) {
@@ -469,7 +469,7 @@ class Processor(
     @OptIn(KspExperimental::class)
     fun generateToolSpec(function: KSFunctionDeclaration, toolAnnotation: Tool): FunSpec? {
         val toolName = toolAnnotation.name.takeUnless { it.isBlank() } ?: function.simpleName.asString()
-        val toolDescription = toolAnnotation.description.takeIf { it.isNotBlank() } ?: function.docString ?: ""
+        val toolDescription = (toolAnnotation.description.takeIf { it.isNotBlank() } ?: function.docString ?: "").trimLines()
         val toolInputs = function.parameters.filter { it.name?.asString() != "_meta" }
         val metaInput = function.parameters.find { it.name?.asString() == "_meta" }
         if (metaInput != null) {
@@ -804,7 +804,7 @@ class Processor(
                             .build()
                     )
                 } else {
-                    // a complex type!
+                    // a complex type! TODO
                     logger.error("Unsupported type ${nnTp.declaration.qualifiedName?.asString()}", resolved.declaration)
                     throw NotImplementedError("Unsupported type ${nnTp.declaration.qualifiedName?.asString()}")
                 }
@@ -948,7 +948,7 @@ class Processor(
                             val name = resAnnotation.name.takeUnless { it.isBlank() } ?: functionName
                             addStatement("name = %S,", name)
                             function.docString.takeUnless { it.isNullOrBlank() }?.let {
-                                addStatement("description = %S,", it)
+                                addStatement("description = %S,", it.trimLines())
                             }
                             resAnnotation.mimeType.takeUnless { it.isBlank() }?.let {
                                 addStatement("mimeType = %S,", it)
@@ -1037,6 +1037,41 @@ class Processor(
     }
 
     private fun String.myCapitalize() = replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
+
+    /**
+     * Removes leading and trailing empty lines
+     */
+    private fun String.trimLines(): String {
+        var start = 0
+        var end = length
+
+        var i = 0
+        while (i < length) {
+            val c = this[i]
+            i += 1
+            if (c.isWhitespace()) {
+                if (c == '\n' || c == '\r') {
+                    start = i
+                }
+            } else {
+                break
+            }
+        }
+        var j = length - 1
+        while (j >= i) {
+            val c = this[j]
+            if (c.isWhitespace()) {
+                if (c == '\n' || c == '\r') {
+                    end = j
+                }
+            } else {
+                break
+            }
+            j -= 1
+        }
+
+        return if (start == 0 && end == length) this else substring(start, end)
+    }
 
     companion object {
         private const val PACKAGE = "name.faerytea.mcp.annotations"
