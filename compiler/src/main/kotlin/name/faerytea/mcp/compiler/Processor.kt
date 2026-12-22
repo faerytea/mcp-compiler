@@ -804,11 +804,105 @@ class Processor(
                             .build()
                     )
                 } else {
-                    // a complex type! TODO
+                    // a complex type!
+                    processComplexType(resolved, inVar, outVar)?.let { return@processType it }
                     logger.error("Unsupported type ${nnTp.declaration.qualifiedName?.asString()}", resolved.declaration)
                     throw NotImplementedError("Unsupported type ${nnTp.declaration.qualifiedName?.asString()}")
                 }
             }
+        }
+    }
+
+    private val schemaTypeArgNames = ArrayList<String>()
+    private val json = ClassName(KTX_JSON, "Json")
+    private val decodeFromJE = MemberName(KTX_JSON, "decodeFromJsonElement", true)
+    private val encode = MemberName(KTX_JSON, "encodeToJsonElement", true)
+    private val ktxJsonSchemaOf = MemberName("kotlinx.schema.generator.json", "jsonSchemaOf")
+
+    private fun processComplexType(
+        resolved: KSType,
+        inVar: String = "e",
+        outVar: String = "res",
+    ): ParamType? {
+        var schemaBlock: CodeBlock? = null
+        var constructionBlock: CodeBlock? = null
+        val resolvedCN = resolved.toClassName()
+        // check kotlix.schema KSP annotation
+        val schemaAnnotation = resolved.declaration.annotations.find {
+            it.shortName.asString().endsWith("Schema")
+                    && it.annotationType.resolve().declaration.qualifiedName?.asString() == "kotlinx.schema.Schema"
+        }
+        if (schemaAnnotation != null) {
+            var isJson: Boolean? = null
+            for ([i, aa] in schemaAnnotation.arguments.withIndex()) {
+                val name = aa.name?.asString()
+                    ?: run {
+                        if (schemaTypeArgNames.isEmpty()) {
+                            (schemaAnnotation.annotationType.resolve() as? KSClassDeclaration)
+                                ?.primaryConstructor?.parameters?.forEach {
+                                schemaTypeArgNames += it.name?.asString().orEmpty()
+                            }
+                        }
+                        schemaTypeArgNames.getOrNull(i)
+                    }
+                    ?: continue
+                when (name) {
+                    "value" -> isJson = (aa.value as? String).orEmpty().equals("json", ignoreCase = true)
+                }
+            }
+            if (isJson == null)
+                isJson = (schemaAnnotation.defaultArguments
+                    .find { it.name?.asString() == "value" }
+                    ?.value
+                    as? String)
+                    .orEmpty()
+                    .equals("json", ignoreCase = true)
+            if (isJson) {
+                logger.info("Schema by @Schema", resolved.declaration)
+                schemaBlock = CodeBlock.builder()
+                        .addResolvedJsonType("object", resolved.isMarkedNullable)
+                        .addStatement("val s = %T::class.jsonSchemaString", resolvedCN)
+                        .addStatement("val jos = %T.decodeFromString<%T>(s)", json, jsonObject)
+                        .addStatement("%M(%S, jos[%S] ?: %T(emptyMap()))", put, "properties", "properties", jsonObject)
+                        .beginControlFlow("jos[%S]?.let", "required")
+                        .addStatement("%M(%S, it)", put, "required")
+                        .endControlFlow()
+                        .build()
+            }
+        }
+        // check kotlinx.serialization @Serializable
+        val ktxSerAnnotation = resolved.declaration.annotations.find {
+            it.shortName.asString().endsWith("Serializable")
+                    && it.annotationType.resolve().declaration.qualifiedName?.asString() == "kotlinx.serialization.Serializable"
+        }
+        if (ktxSerAnnotation != null) {
+            // TODO: Add ability to define custom Json
+            val constructNN = CodeBlock.of("%T.%M<%T>(%L)", json, decodeFromJE, resolvedCN, inVar)
+            constructionBlock = CodeBlock.builder()
+                .constructResult(resolved, outVar, inVar, constructNN)
+                .build()
+            if (schemaBlock == null) {
+                logger.info("Schema by jsonSchemaOf", resolved.declaration)
+                schemaBlock = CodeBlock.builder()
+                    .addResolvedJsonType("object", resolved.isMarkedNullable)
+                    .addStatement("val s = %M<%T>()", ktxJsonSchemaOf, resolvedCN)
+                    .addStatement("val jos = %T.%M(s) as %T", json, encode, jsonObject)
+                    .addStatement("%M(%S, jos[%S] ?: %T(emptyMap()))", put, "properties", "properties", jsonObject)
+                    .beginControlFlow("jos[%S]?.let", "required")
+                    .addStatement("%M(%S, it)", put, "required")
+                    .endControlFlow()
+                    .build()
+            }
+        }
+        // all good?
+        return if (schemaBlock != null && constructionBlock != null) {
+            ParamType(
+                resolved,
+                schemaBlock,
+                constructionBlock,
+            )
+        } else {
+            null
         }
     }
 

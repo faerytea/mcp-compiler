@@ -47,6 +47,10 @@ fun main() {
     addFileResTemplateTo(server)
     addPrimeResTemplateTo(server)
 
+    addVecModToolTo(server)
+    addVecMulToolTo(server)
+    addVecSumToolTo(server)
+
     embeddedServer(CIO, 8088) {
         install(CallLogging) {
             level = Level.INFO

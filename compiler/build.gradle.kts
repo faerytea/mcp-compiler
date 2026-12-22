@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "name.faerytea.mcp.compiler"
-version = "0.3.0"
+version = "0.4.0"
 
 dependencies {
     implementation(project(":annotations"))
